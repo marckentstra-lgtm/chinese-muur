@@ -1,4 +1,4 @@
-import { newGame, guess, stop, canPick, maxLength, reference, label } from './game.js';
+import { newGame, guess, stop, canPick, maxLength, reference, label, serialize, restore } from './game.js';
 
 const app = document.getElementById('app');
 const live = document.getElementById('live');
@@ -20,7 +20,38 @@ function applyTheme() {
 dark.addEventListener('change', applyTheme);
 
 let names = ['Speler 1', 'Speler 2'];
-let g = null, sel = null, side = 'right', msg = '', lastDraw = null, busy = false, totals = [];
+try {
+  const n = JSON.parse(localStorage.getItem('cm-names'));
+  if (Array.isArray(n) && n.length >= 2 && n.length <= 10 && n.every(x => typeof x === 'string')) names = n;
+} catch {}
+const saveNames = () => { try { localStorage.setItem('cm-names', JSON.stringify(names)); } catch {} };
+let g = null, sel = null, side = 'right', msg = '', lastDraw = null, busy = false, totals = [], pending = null;
+
+// Spelstand bewaren, zodat een herlaad of afgesloten app het spel niet wist.
+function persist() {
+  if (!g) return;
+  try {
+    localStorage.setItem('cm-game', JSON.stringify({ g: serialize(g), totals, msg, lastDraw, sel, side, pending }));
+  } catch {}
+}
+const clearGame = () => { try { localStorage.removeItem('cm-game'); } catch {} };
+function load() {
+  try {
+    const d = JSON.parse(localStorage.getItem('cm-game'));
+    const state = d && restore(d.g);
+    if (!state) return false;
+    g = state;
+    totals = Array.isArray(d.totals) && d.totals.length === g.players.length
+      ? d.totals.map(n => Number(n) || 0) : g.players.map(() => 0);
+    msg = typeof d.msg === 'string' ? d.msg : '';
+    lastDraw = d.lastDraw && d.lastDraw.rank ? d.lastDraw : null;
+    side = d.side === 'left' ? 'left' : 'right';
+    sel = Number.isInteger(d.sel) && d.sel >= 0 && d.sel < 5 && canPick(g, d.sel) ? d.sel : null;
+    pending = d.pending && d.pending.r ? d.pending : null;
+    busy = false;
+    return true;
+  } catch { return false; }
+}
 
 const h = (tag, props = {}, ...kids) => {
   const e = Object.assign(document.createElement(tag), props);
@@ -73,18 +104,19 @@ function settingsView(back) {
 function setup() {
   const list = h('div');
   names.forEach((n, i) => list.append(h('div', { className: 'prow' },
-    h('input', { value: n, ariaLabel: 'Naam speler ' + (i + 1), oninput: e => (names[i] = e.target.value) }),
+    h('input', { value: n, ariaLabel: 'Naam speler ' + (i + 1),
+      oninput: e => { names[i] = e.target.value; saveNames(); } }),
     h('button', { textContent: 'Verwijder', disabled: names.length <= 2,
-      onclick: () => { names.splice(i, 1); setup(); } }))));
+      onclick: () => { names.splice(i, 1); saveNames(); setup(); } }))));
   app.replaceChildren(
     h('div', { className: 'head' }, h('h1', { textContent: 'Chinese Muur' }), settingsBtn(setup)),
     list,
     h('button', { className: 'wide', textContent: 'Speler toevoegen', disabled: names.length >= 10,
-      onclick: () => { names.push('Speler ' + (names.length + 1)); setup(); } }),
+      onclick: () => { names.push('Speler ' + (names.length + 1)); saveNames(); setup(); } }),
     h('button', { className: 'primary', textContent: 'Start', onclick: () => {
       g = newGame(names.map((n, i) => n.trim() || 'Speler ' + (i + 1)));
       totals = g.players.map(() => 0);
-      sel = null; side = 'right'; lastDraw = null; busy = false;
+      sel = null; side = 'right'; lastDraw = null; busy = false; pending = null;
       msg = 'Kies een rij om te beginnen.';
       play();
     } }));
@@ -118,7 +150,12 @@ function showSips(r, dir) {
   ov.style.setProperty('--drop', Math.min(r.sips * 10, 90) + 'px');
   const glass = h('div');
   glass.innerHTML = BEER;
-  const close = () => { ov.remove(); document.querySelector('#app button:not(:disabled)')?.focus(); };
+  const close = () => {
+    ov.remove();
+    pending = null;
+    persist();
+    document.querySelector('#app button:not(:disabled)')?.focus();
+  };
   const ok = h('button', { className: 'primary', textContent: 'Gedronken, verder', onclick: close });
   ov.addEventListener('keydown', e => { if (e.key === 'Escape') close(); });
   ov.append(
@@ -163,6 +200,8 @@ function doGuess(dir) {
     sel = null;
   }
   if (g.over) msg += ' Stapel is op: spel afgelopen.';
+  if (failed) pending = { r, dir };
+  persist();
   const reveal = () => { busy = false; play(); if (failed) penalty(r, dir); };
   if (animate()) {
     busy = true;
@@ -174,20 +213,33 @@ function doGuess(dir) {
 
 function play() {
   const board = h('div');
+  // Kaarten schuiven pas over elkaar als de rij niet meer past. De referentiekaart
+  // krijgt een rand en ligt altijd bovenop, aan beide kanten van de muur.
+  const avail = Math.min(innerWidth, 420) - 40;
   g.rows.forEach((r, i) => {
     const cards = [...[...r.left].reverse().map(c => [c, false]), [r.wall, true], ...r.right.map(c => [c, false])];
+    const step = cards.length > 1 ? (avail - 34) / (cards.length - 1) : 36;
+    const refCard = sel === i ? reference(g, i, side) : null;
     const row = h('button', {
-      className: 'row' + (sel === i ? ' sel' : '') + (!canPick(g, i) ? ' off' : ''),
+      className: 'row' + (sel === i ? ' sel' : '') + (!canPick(g, i) ? ' off' : '') + (step < 30 ? ' dense' : ''),
       ariaLabel: `Rij ${i + 1}, ${cards.length} kaarten`,
-      onclick: () => {
+      onclick: e => {
         if (busy || g.over) return;
-        if (canPick(g, i)) sel = i; else msg = 'Begin bij een langste rij.';
+        if (canPick(g, i)) {
+          sel = i;
+          // Tik links of rechts van de muurkaart kiest de kant (niet bij toetsenbord: detail is dan 0).
+          const wall = e.currentTarget.querySelector('.wall');
+          if (e.detail > 0 && wall) {
+            const w = wall.getBoundingClientRect();
+            side = e.clientX < w.left + w.width / 2 ? 'left' : 'right';
+          }
+        } else msg = 'Begin bij een langste rij.';
         play();
       },
     });
     cards.forEach(([c, wall], k) => {
-      const el = cardEl(c, wall ? 'wall' : '');
-      if (k && cards.length > 7) el.style.marginLeft = '-14px';
+      const el = cardEl(c, [wall ? 'wall' : '', c === refCard ? 'ref' : ''].join(' ').trim());
+      if (k && step < 36) el.style.marginLeft = (step - 34) + 'px';
       row.append(el);
     });
     board.append(row);
@@ -203,7 +255,8 @@ function play() {
 
   const noRow = sel === null || g.over;
   const hint = g.over ? '' : sel !== null ? `Vergelijk met: ${label(reference(g, sel, side))}`
-    : !g.started ? `Begin bij een langste rij (${maxLength(g)}).` : 'Kies een rij.';
+    : !g.started ? `Begin bij een langste rij (${maxLength(g)}). Tik links of rechts van de muurkaart.`
+    : 'Kies een rij: tik links of rechts van de muurkaart.';
   const slot = h('div', { className: 'draw', ariaHidden: 'true' },
     lastDraw ? cardEl(lastDraw, 'big') : h('span', { className: 'card big back' }));
 
@@ -217,11 +270,18 @@ function play() {
     board,
     h('div', { className: 'info' }, slot,
       h('div', {}, h('div', { className: 'hint', textContent: hint }), h('div', { className: 'msg', textContent: msg }))),
-    h('div', { className: 'ctl' },
-      h('button', { textContent: 'Links', className: side === 'left' ? 'on' : '', disabled: noRow, onclick: () => { side = 'left'; play(); } }),
-      h('button', { textContent: 'Rechts', className: side === 'right' ? 'on' : '', disabled: noRow, onclick: () => { side = 'right'; play(); } }),
-      h('button', { textContent: 'Hoger', disabled: noRow, onclick: () => doGuess('higher') }),
-      h('button', { textContent: 'Lager', disabled: noRow, onclick: () => doGuess('lower') })),
+    h('div', { className: 'group' },
+      h('div', { className: 'glabel', textContent: 'Kant van de muur' }),
+      h('div', { className: 'seg' },
+        h('button', { textContent: 'Links', className: side === 'left' ? 'on' : '', disabled: noRow, onclick: () => { side = 'left'; play(); } }),
+        h('button', { textContent: 'Rechts', className: side === 'right' ? 'on' : '', disabled: noRow, onclick: () => { side = 'right'; play(); } }))),
+    h('div', { className: 'group' },
+      h('div', { className: 'glabel', textContent: 'Is de volgende kaart hoger of lager?' }),
+      h('div', { className: 'seg' },
+        h('button', { className: 'guess', disabled: noRow, onclick: () => doGuess('higher') },
+          h('span', { ariaHidden: 'true', textContent: '▲ ' }), 'Hoger'),
+        h('button', { className: 'guess', disabled: noRow, onclick: () => doGuess('lower') },
+          h('span', { ariaHidden: 'true', textContent: '▼ ' }), 'Lager'))),
     h('div', { className: 'two' },
       h('button', { textContent: 'Stop en geef door', disabled: g.good < 3 || g.over, onclick: () => {
         const who = g.players[g.current];
@@ -229,10 +289,18 @@ function play() {
         msg = `${who} stopt. ${g.players[g.current]} is aan de beurt.`;
         play();
       } }),
-      h('button', { textContent: 'Nieuw spel', onclick: setup })));
+      h('button', { textContent: 'Nieuw spel', onclick: () => {
+        if (!g.over && !confirm('Het huidige spel stopt. Opnieuw beginnen?')) return;
+        clearGame();
+        setup();
+      } })));
   live.textContent = msg;
+  persist();
 }
 
 if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js');
 applyTheme();
-setup();
+if (load()) {
+  play();
+  if (pending) { try { showSips(pending.r, pending.dir); } catch { pending = null; } }
+} else setup();
