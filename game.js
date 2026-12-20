@@ -64,9 +64,7 @@ export function guess(g, i, side, dir) {
   g.rows[i] = { left: [], wall: g.deck.pop(), right: [] };
   const player = g.current;
   g.good = 0;
-  g.started = false; // zelfde speler, begint opnieuw bij een langste rij
-  return { type: equal ? 'equal' : 'wrong', card, ref, sips, player };
-  endTurn(g);
+  g.started = false; // zelfde speler blijft aan de beurt en begint opnieuw bij een langste rij
   return { type: equal ? 'equal' : 'wrong', card, ref, sips, player };
 }
 
@@ -74,4 +72,18 @@ export function stop(g) {
   if (g.good < 3 || g.over) return false;
   endTurn(g);
   return true;
+}
+
+// Opslaan en herstellen (de rnd-functie kan niet naar JSON).
+export function serialize(g) {
+  const { rnd, ...rest } = g;
+  return rest;
+}
+
+export function restore(d, rnd = Math.random) {
+  const ok = d && Array.isArray(d.players) && d.players.length >= 2 && Array.isArray(d.deck)
+    && Array.isArray(d.rows) && d.rows.length === 5
+    && d.rows.every(r => r && r.wall && Array.isArray(r.left) && Array.isArray(r.right))
+    && Number.isInteger(d.current) && d.current >= 0 && d.current < d.players.length;
+  return ok ? { ...d, rnd } : null;
 }
