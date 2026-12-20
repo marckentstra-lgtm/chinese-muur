@@ -90,3 +90,24 @@ main.shake{animation:shake .45s}
   .bub{display:none}
   .level{animation:none;transform:translateY(var(--drop))}
 }
+
+.seg.three{grid-template-columns:1fr 1fr 1fr}
+.guess.paaltje{background:var(--accbg);color:var(--acc);border:2px solid var(--acc)}
+
+.overlay{justify-content:flex-start;overflow-y:auto}
+.overlay>:first-child{margin-top:auto}
+.overlay>:last-child{margin-bottom:auto}
+.ov-name{font-size:44px;line-height:1.1;font-weight:500;color:var(--acc);overflow-wrap:anywhere;margin:8px 0 12px;animation:pop .4s ease-out}
+.dist{width:100%;max-width:320px;margin:8px 0}
+.drow{display:flex;align-items:center;gap:8px;min-height:48px}
+.dname{flex:1;text-align:left;overflow-wrap:anywhere}
+.drow button{min-width:44px;padding:0}
+.val{min-width:2ch;font-size:22px;font-weight:500}
+.err{min-height:24px;font-weight:500;margin-bottom:8px}
+
+.rank{list-style:none;margin:16px 0;padding:0}
+.rank li{display:flex;gap:10px;align-items:center;padding:10px 12px;margin-bottom:6px;border:1px solid var(--line);border-radius:var(--radius)}
+.rank li.first{border:2px solid var(--acc);background:var(--accbg)}
+.rank .pos{width:2em;font-weight:500}
+.rank .nm{flex:1;overflow-wrap:anywhere}
+.rank .tot{font-weight:500}
