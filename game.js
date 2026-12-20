@@ -63,6 +63,9 @@ export function guess(g, i, side, dir) {
   shuffle(g.deck, g.rnd);
   g.rows[i] = { left: [], wall: g.deck.pop(), right: [] };
   const player = g.current;
+  g.good = 0;
+  g.started = false; // zelfde speler, begint opnieuw bij een langste rij
+  return { type: equal ? 'equal' : 'wrong', card, ref, sips, player };
   endTurn(g);
   return { type: equal ? 'equal' : 'wrong', card, ref, sips, player };
 }
