@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { newGame, guess, stop, rowLength, canPick, reference, serialize, restore, ranking, RULES } from '../game.js';
+import { newGame, guess, stop, rowLength, canPick, reference, serialize, restore, ranking, SHARE_SIPS } from '../game.js';
 
 const c = (rank, suit = 0) => ({ rank, suit });
 function rig(wall, next) {
@@ -128,4 +128,39 @@ test('lege stapel bij een gok: spel is over', () => {
   g.deck = [];
   assert.equal(guess(g, 0, 'right', 'higher').type, 'over');
   assert.equal(g.over, true);
+});
+
+test('paaltje goed: kaart in de rij en 3 slokken uitdelen', () => {
+  const g = rig(c(7), c(7, 1));
+  const r = guess(g, 0, 'right', 'same');
+  assert.equal(r.type, 'correct');
+  assert.equal(r.share, SHARE_SIPS);
+  assert.equal(SHARE_SIPS, 3);
+  assert.equal(rowLength(g.rows[0]), 2);
+  assert.equal(g.good, 1);
+});
+
+test('paaltje fout: normale slokken = rijlengte, zelfde speler', () => {
+  const g = rig(c(7), c(9));
+  g.rows[0].right.push(c(5));
+  g.deck.push(c(9));
+  const r = guess(g, 0, 'right', 'same');
+  assert.equal(r.type, 'wrong');
+  assert.equal(r.sips, 2);
+  assert.equal(g.current, 0);
+});
+
+test('hoger of lager goed deelt niets uit', () => {
+  assert.equal(guess(rig(c(7), c(9)), 0, 'right', 'higher').share, 0);
+});
+
+test('hoger op een aas: gelijke aas is dubbel fout, lagere kaart is fout', () => {
+  assert.equal(guess(rig(c(14), c(14, 1)), 0, 'right', 'higher').type, 'equal');
+  assert.equal(guess(rig(c(14), c(5)), 0, 'right', 'higher').type, 'wrong');
+});
+
+test('ranglijst: meeste slokken bovenaan, gelijke totalen delen plaats', () => {
+  const r = ranking(['A', 'B', 'C', 'D'], [3, 9, 3, 0]);
+  assert.deepEqual(r.map(p => p.name), ['B', 'A', 'C', 'D']);
+  assert.deepEqual(r.map(p => p.rank), [1, 2, 2, 4]);
 });
