@@ -32,6 +32,9 @@ button.link{border:0;text-decoration:underline;padding:0 4px}
 .card{flex:none;width:34px;height:46px;display:flex;align-items:center;justify-content:center;margin-left:2px;border:1px solid rgba(0,0,0,.35);border-radius:4px;background:var(--cardbg);color:var(--ink);font-size:13px;font-weight:500}
 .card.wall{border:3px solid var(--wall)}
 .card.red{color:var(--red)}
+.card.ref{position:relative;z-index:2;outline:3px solid var(--acc);outline-offset:1px}
+.row.dense .card{justify-content:flex-start;padding-left:4px}
+.row.dense .card.ref{justify-content:center;padding-left:0}
 .card.big{width:60px;height:84px;font-size:18px;margin:0}
 .card.back,.card.backface{background:var(--accbg);border:3px solid var(--acc);color:transparent}
 
@@ -40,8 +43,11 @@ button.link{border:0;text-decoration:underline;padding:0 4px}
 .hint{font-size:14px;color:var(--mut)}
 .msg{font-size:15px;margin-top:4px;min-height:60px}
 
-.ctl{display:grid;grid-template-columns:repeat(4,1fr);gap:6px;margin-top:8px}
 .two{display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-top:8px}
+.group{margin-top:12px}
+.glabel{font-size:13px;color:var(--mut);margin-bottom:4px}
+.seg{display:grid;grid-template-columns:1fr 1fr;gap:6px}
+.guess{min-height:56px;font-size:18px;font-weight:500;background:var(--btn);color:var(--btnt);border-color:var(--btn)}
 
 .flip{perspective:600px;width:60px;height:84px}
 .flip .in{position:relative;width:100%;height:100%;-webkit-transform-style:preserve-3d;transform-style:preserve-3d;animation:flip .6s ease-out forwards}
