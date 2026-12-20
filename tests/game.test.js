@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { newGame, guess, stop, rowLength, canPick } from '../game.js';
+import { newGame, guess, stop, rowLength, canPick, reference, serialize, restore } from '../game.js';
 
 const c = (rank, suit = 0) => ({ rank, suit });
 function rig(wall, next) {
@@ -50,4 +50,42 @@ test('stoppen kan pas na 3 goed', () => {
   g.good = 3;
   assert.equal(stop(g), true);
   assert.equal(g.current, 1);
+});
+
+test('stand blijft behouden na opslaan en herstellen via JSON', () => {
+  const g = newGame(['A', 'B']);
+  g.rows[0].right.push(c(5));
+  g.good = 2;
+  g.current = 1;
+  const copy = restore(JSON.parse(JSON.stringify(serialize(g))));
+  assert.deepEqual(serialize(copy), serialize(g));
+  assert.equal(typeof copy.rnd, 'function');
+  assert.notEqual(guess(copy, 0, 'right', 'higher').type, 'illegal');
+});
+
+test('ongeldige opgeslagen stand wordt geweigerd', () => {
+  assert.equal(restore(null), null);
+  assert.equal(restore({ players: ['A'], deck: [], rows: [], current: 0 }), null);
+});
+
+test('linkerkant: referentie is de buitenste linkerkaart', () => {
+  const g = newGame(['A', 'B']);
+  g.rows[0].left.push(c(3), c(9));
+  assert.equal(reference(g, 0, 'left').rank, 9);
+  assert.equal(reference(g, 0, 'right'), g.rows[0].wall);
+});
+
+test('laatste goede kaart beëindigt het spel, daarna kan niets meer', () => {
+  const g = rig(c(7), c(13));
+  g.deck = [c(13)];
+  assert.equal(guess(g, 0, 'right', 'higher').type, 'correct');
+  assert.equal(g.over, true);
+  assert.equal(guess(g, 0, 'right', 'higher').type, 'illegal');
+});
+
+test('lege stapel bij een gok: spel is over', () => {
+  const g = newGame(['A', 'B']);
+  g.deck = [];
+  assert.equal(guess(g, 0, 'right', 'higher').type, 'over');
+  assert.equal(g.over, true);
 });
