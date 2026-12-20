@@ -1,8 +1,7 @@
 export const SUITS = ['♠', '♥', '♦', '♣'];
 const FACES = { 11: 'J', 12: 'Q', 13: 'K', 14: 'A' };
 
-// Huisregels. shareOnAnyEqual: ook een gelijke kaart bij hoger/lager deelt slokken uit.
-export const RULES = { shareOnAnyEqual: false };
+export const SHARE_SIPS = 3; // slokken uitdelen bij een goede Paaltje
 
 export const label = c => (FACES[c.rank] ?? c.rank) + SUITS[c.suit];
 export const rowLength = r => r.left.length + 1 + r.right.length;
@@ -44,7 +43,9 @@ function endTurn(g) {
   g.started = false;
 }
 
-// dir: 'higher' | 'lower' | 'same' (Paaltje). Gelijk telt bij hoger/lager als goed.
+// dir: 'higher' | 'lower' | 'same' (Paaltje).
+// Hoger/lager met een gelijke kaart is fout met dubbele slokken.
+// Paaltje met een gelijke kaart is goed en deelt SHARE_SIPS slokken uit.
 export function guess(g, i, side, dir) {
   if (g.over || !canPick(g, i)) return { type: 'illegal' };
   if (!g.deck.length) { g.over = true; return { type: 'over' }; }
@@ -53,7 +54,7 @@ export function guess(g, i, side, dir) {
   const equal = card.rank === ref.rank;
   const correct = dir === 'same'
     ? equal
-    : equal || (dir === 'higher' ? card.rank > ref.rank : card.rank < ref.rank);
+    : !equal && (dir === 'higher' ? card.rank > ref.rank : card.rank < ref.rank);
   const player = g.current;
 
   if (correct) {
@@ -61,18 +62,17 @@ export function guess(g, i, side, dir) {
     g.good++;
     g.started = true;
     if (!g.deck.length) g.over = true;
-    const share = equal && (dir === 'same' || RULES.shareOnAnyEqual) ? rowLength(g.rows[i]) : 0;
-    return { type: 'correct', card, ref, equal, share, player };
+    return { type: 'correct', card, ref, share: dir === 'same' ? SHARE_SIPS : 0, player };
   }
 
   const r = g.rows[i];
-  const sips = rowLength(r);
+  const sips = rowLength(r) * (equal ? 2 : 1);
   g.deck.push(...r.left, r.wall, ...r.right, card);
   shuffle(g.deck, g.rnd);
   g.rows[i] = { left: [], wall: g.deck.pop(), right: [] };
   g.good = 0;
   g.started = false; // zelfde speler blijft aan de beurt en begint opnieuw bij een langste rij
-  return { type: 'wrong', card, ref, sips, player };
+  return { type: equal ? 'equal' : 'wrong', card, ref, sips, player };
 }
 
 export function stop(g) {
