@@ -5,7 +5,7 @@ const live = document.getElementById('live');
 const root = document.documentElement;
 const THEMES = { auto: 'Automatisch', speeltafel: 'Speeltafel', muur: 'Bakstenen muur', epsteinbar: 'Epsteinbar', nacht: 'Nachtclub' };
 
-let settings = { theme: 'auto', anim: true };
+let settings = { theme: 'auto', anim: true, haptic: true };
 try { settings = { ...settings, ...JSON.parse(localStorage.getItem('cm-settings')) }; } catch {}
 const save = () => { try { localStorage.setItem('cm-settings', JSON.stringify(settings)); } catch {} };
 
@@ -20,7 +20,7 @@ function applyTheme() {
 dark.addEventListener('change', applyTheme);
 
 let names = ['Speler 1', 'Speler 2'];
-let g = null, sel = null, side = 'right', msg = '', lastDraw = null, busy = false;
+let g = null, sel = null, side = 'right', msg = '', lastDraw = null, busy = false, totals = [];
 
 const h = (tag, props = {}, ...kids) => {
   const e = Object.assign(document.createElement(tag), props);
@@ -33,6 +33,26 @@ const cardEl = (c, extra = '') =>
 const settingsBtn = back =>
   h('button', { className: 'link', textContent: 'Instellingen', onclick: () => settingsView(back) });
 
+function haptic() {
+  if (!settings.haptic) return;
+  if (navigator.vibrate) { navigator.vibrate([200, 80, 200]); return; }
+  try {
+    const tick = () => {
+      const l = document.createElement('label');
+      l.style.cssText = 'position:absolute;left:-9999px';
+      const i = document.createElement('input');
+      i.type = 'checkbox';
+      i.setAttribute('switch', '');
+      l.append(i);
+      document.body.append(l);
+      l.click();
+      l.remove();
+    };
+    tick();
+    setTimeout(tick, 120);
+  } catch {}
+}
+
 function settingsView(back) {
   app.replaceChildren(
     h('h1', { textContent: 'Instellingen' }),
@@ -42,8 +62,11 @@ function settingsView(back) {
           onchange: () => { settings.theme = k; save(); applyTheme(); } }), v))),
     h('label', { className: 'opt' },
       h('input', { type: 'checkbox', checked: settings.anim,
-        onchange: e => { settings.anim = e.target.checked; save(); } }), 'Kaart-omdraaianimatie'),
-    h('p', { className: 'note', textContent: 'Animaties staan ook uit als je telefoon "Beweging verminderen" aan heeft.' }),
+        onchange: e => { settings.anim = e.target.checked; save(); } }), 'Animaties (kaart, bier, schudden)'),
+    h('label', { className: 'opt' },
+      h('input', { type: 'checkbox', checked: settings.haptic,
+        onchange: e => { settings.haptic = e.target.checked; save(); } }), 'Trillen bij fout'),
+    h('p', { className: 'note', textContent: 'Trillen werkt op iPhone mogelijk niet. Animaties staan ook uit als je telefoon "Beweging verminderen" aan heeft.' }),
     h('button', { className: 'primary', textContent: 'Terug', onclick: back }));
 }
 
@@ -60,6 +83,7 @@ function setup() {
       onclick: () => { names.push('Speler ' + (names.length + 1)); setup(); } }),
     h('button', { className: 'primary', textContent: 'Start', onclick: () => {
       g = newGame(names.map((n, i) => n.trim() || 'Speler ' + (i + 1)));
+      totals = g.players.map(() => 0);
       sel = null; side = 'right'; lastDraw = null; busy = false;
       msg = 'Kies een rij om te beginnen.';
       play();
@@ -72,6 +96,53 @@ function flipIn(card) {
       h('span', { className: 'card big backface' }), cardEl(card, 'big face'))));
 }
 
+const BEER = `<svg viewBox="0 0 120 170" width="140" height="198" aria-hidden="true" focusable="false">
+<defs><clipPath id="glass"><path d="M22 14H98L90 160Q89 166 83 166H37Q31 166 30 160Z"/></clipPath></defs>
+<g clip-path="url(#glass)"><g class="level">
+<rect x="0" y="30" width="120" height="150" fill="#e8a317"/>
+<rect x="0" y="14" width="120" height="18" fill="#fff4d6"/>
+<circle class="bub" cx="45" cy="150" r="3" fill="#fff4d6"/>
+<circle class="bub b2" cx="65" cy="155" r="2.5" fill="#fff4d6"/>
+<circle class="bub b3" cx="82" cy="148" r="3" fill="#fff4d6"/>
+</g></g>
+<path d="M22 14H98L90 160Q89 166 83 166H37Q31 166 30 160Z" fill="none" stroke="currentColor" stroke-width="4" stroke-linejoin="round"/>
+</svg>`;
+
+function showSips(r, dir) {
+  const eq = r.type === 'equal';
+  const name = g.players[r.player];
+  const word = dir === 'higher' ? 'hoger' : 'lager';
+  const unit = r.sips === 1 ? 'slok' : 'slokken';
+  const ov = h('div', { className: 'overlay' + (animate() ? '' : ' still'), role: 'alertdialog', ariaModal: 'true',
+    ariaLabel: `${name} drinkt ${r.sips} ${unit}` });
+  ov.style.setProperty('--drop', Math.min(r.sips * 10, 90) + 'px');
+  const glass = h('div');
+  glass.innerHTML = BEER;
+  const close = () => { ov.remove(); document.querySelector('#app button:not(:disabled)')?.focus(); };
+  const ok = h('button', { className: 'primary', textContent: 'Gedronken, verder', onclick: close });
+  ov.addEventListener('keydown', e => { if (e.key === 'Escape') close(); });
+  ov.append(
+    h('div', { className: 'ov-who', textContent: `${name} drinkt` }),
+    glass,
+    h('div', { className: 'ov-num', textContent: String(r.sips) }),
+    h('div', { className: 'ov-unit', textContent: unit }),
+    h('div', { className: 'ov-why', textContent: eq
+      ? `Gelijk: ${label(r.card)} = ${label(r.ref)}. Dubbele slokken!`
+      : `${label(r.card)} was niet ${word} dan ${label(r.ref)}.` }),
+    ok);
+  document.body.append(ov);
+  ok.focus();
+}
+
+function penalty(r, dir) {
+  haptic();
+  if (animate()) {
+    app.classList.add('shake');
+    setTimeout(() => app.classList.remove('shake'), 450);
+  }
+  showSips(r, dir);
+}
+
 function doGuess(dir) {
   if (busy) return;
   const r = guess(g, sel, side, dir);
@@ -81,21 +152,24 @@ function doGuess(dir) {
   }
   lastDraw = r.card;
   const word = dir === 'higher' ? 'hoger' : 'lager';
-  if (r.type === 'correct') {
+  const failed = r.type !== 'correct';
+  if (!failed) {
     msg = `Goed! ${label(r.card)} is ${word} dan ${label(r.ref)}.` + (g.good >= 3 ? ' Stop of ga door.' : '');
   } else {
     const eq = r.type === 'equal';
+    totals[r.player] += r.sips;
     msg = `Fout! ${label(r.card)} ${eq ? 'is gelijk aan' : 'was niet ' + word + ' dan'} ${label(r.ref)}. ` +
       `${g.players[r.player]} drinkt ${r.sips} ${r.sips === 1 ? 'slok' : 'slokken'}${eq ? ' (dubbel)' : ''} en blijft aan de beurt.`;
     sel = null;
   }
   if (g.over) msg += ' Stapel is op: spel afgelopen.';
+  const reveal = () => { busy = false; play(); if (failed) penalty(r, dir); };
   if (animate()) {
     busy = true;
     flipIn(r.card);
     app.querySelectorAll('button').forEach(b => (b.disabled = true));
-    setTimeout(() => { busy = false; play(); }, 800);
-  } else play();
+    setTimeout(reveal, 800);
+  } else reveal();
 }
 
 function play() {
@@ -119,6 +193,14 @@ function play() {
     board.append(row);
   });
 
+  const bar = h('div', { className: 'bar', ariaLabel: 'Spelers en slokken' });
+  g.players.forEach((p, i) => {
+    const cur = i === g.current && !g.over;
+    const chip = h('div', { className: 'chip' + (cur ? ' cur' : ''), textContent: `${p}: ${totals[i]}` });
+    if (cur) chip.setAttribute('aria-current', 'true');
+    bar.append(chip);
+  });
+
   const noRow = sel === null || g.over;
   const hint = g.over ? '' : sel !== null ? `Vergelijk met: ${label(reference(g, sel, side))}`
     : !g.started ? `Begin bij een langste rij (${maxLength(g)}).` : 'Kies een rij.';
@@ -131,6 +213,7 @@ function play() {
         h('div', { textContent: `Goed op rij: ${g.good} / 3` })),
       h('div', { className: 'right' }, h('div', { textContent: `Stapel: ${g.deck.length}` }),
         settingsBtn(play))),
+    bar,
     board,
     h('div', { className: 'info' }, slot,
       h('div', {}, h('div', { className: 'hint', textContent: hint }), h('div', { className: 'msg', textContent: msg }))),
