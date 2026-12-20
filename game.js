@@ -1,6 +1,9 @@
 export const SUITS = ['♠', '♥', '♦', '♣'];
 const FACES = { 11: 'J', 12: 'Q', 13: 'K', 14: 'A' };
 
+// Huisregels. shareOnAnyEqual: ook een gelijke kaart bij hoger/lager deelt slokken uit.
+export const RULES = { shareOnAnyEqual: false };
+
 export const label = c => (FACES[c.rank] ?? c.rank) + SUITS[c.suit];
 export const rowLength = r => r.left.length + 1 + r.right.length;
 
@@ -41,37 +44,48 @@ function endTurn(g) {
   g.started = false;
 }
 
+// dir: 'higher' | 'lower' | 'same' (Paaltje). Gelijk telt bij hoger/lager als goed.
 export function guess(g, i, side, dir) {
   if (g.over || !canPick(g, i)) return { type: 'illegal' };
   if (!g.deck.length) { g.over = true; return { type: 'over' }; }
   const ref = reference(g, i, side);
   const card = g.deck.pop();
   const equal = card.rank === ref.rank;
-  const correct = !equal && (dir === 'higher' ? card.rank > ref.rank : card.rank < ref.rank);
+  const correct = dir === 'same'
+    ? equal
+    : equal || (dir === 'higher' ? card.rank > ref.rank : card.rank < ref.rank);
+  const player = g.current;
 
   if (correct) {
     g.rows[i][side].push(card);
     g.good++;
     g.started = true;
     if (!g.deck.length) g.over = true;
-    return { type: 'correct', card, ref };
+    const share = equal && (dir === 'same' || RULES.shareOnAnyEqual) ? rowLength(g.rows[i]) : 0;
+    return { type: 'correct', card, ref, equal, share, player };
   }
 
   const r = g.rows[i];
-  const sips = rowLength(r) * (equal ? 2 : 1);
+  const sips = rowLength(r);
   g.deck.push(...r.left, r.wall, ...r.right, card);
   shuffle(g.deck, g.rnd);
   g.rows[i] = { left: [], wall: g.deck.pop(), right: [] };
-  const player = g.current;
   g.good = 0;
   g.started = false; // zelfde speler blijft aan de beurt en begint opnieuw bij een langste rij
-  return { type: equal ? 'equal' : 'wrong', card, ref, sips, player };
+  return { type: 'wrong', card, ref, sips, player };
 }
 
 export function stop(g) {
   if (g.good < 3 || g.over) return false;
   endTurn(g);
   return true;
+}
+
+// Ranglijst: meeste slokken bovenaan, gelijke totalen delen dezelfde plaats.
+export function ranking(players, totals) {
+  const list = players.map((name, i) => ({ name, total: totals[i] ?? 0 }))
+    .sort((a, b) => b.total - a.total);
+  return list.map(p => ({ ...p, rank: 1 + list.filter(q => q.total > p.total).length }));
 }
 
 // Opslaan en herstellen (de rnd-functie kan niet naar JSON).
