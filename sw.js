@@ -1,4 +1,4 @@
-const CACHE = 'chinese-muur-v5';
+const CACHE = 'chinese-muur-v6';
 const FILES = ['./', 'index.html', 'style.css', 'app.js', 'game.js', 'manifest.json',
   'icons/icon-180.png', 'icons/icon-192.png', 'icons/icon-512.png'];
 
