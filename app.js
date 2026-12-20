@@ -86,7 +86,7 @@ function doGuess(dir) {
   } else {
     const eq = r.type === 'equal';
     msg = `Fout! ${label(r.card)} ${eq ? 'is gelijk aan' : 'was niet ' + word + ' dan'} ${label(r.ref)}. ` +
-      `${g.players[r.player]} drinkt ${r.sips} ${r.sips === 1 ? 'slok' : 'slokken'}${eq ? ' (dubbel)' : ''}.`;
+      `${g.players[r.player]} drinkt ${r.sips} ${r.sips === 1 ? 'slok' : 'slokken'}${eq ? ' (dubbel)' : ''} en blijft aan de beurt.`;
     sel = null;
   }
   if (g.over) msg += ' Stapel is op: spel afgelopen.';
