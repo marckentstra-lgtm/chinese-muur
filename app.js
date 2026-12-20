@@ -1,9 +1,10 @@
-import { newGame, guess, stop, canPick, maxLength, reference, label, serialize, restore } from './game.js';
+import { newGame, guess, stop, canPick, maxLength, reference, label, serialize, restore, ranking } from './game.js';
 
 const app = document.getElementById('app');
 const live = document.getElementById('live');
 const root = document.documentElement;
 const THEMES = { auto: 'Automatisch', speeltafel: 'Speeltafel', muur: 'Bakstenen muur', epsteinbar: 'Epsteinbar', nacht: 'Nachtclub' };
+const WORD = { higher: 'hoger', lower: 'lager', same: 'gelijk' };
 
 let settings = { theme: 'auto', anim: true, haptic: true };
 try { settings = { ...settings, ...JSON.parse(localStorage.getItem('cm-settings')) }; } catch {}
@@ -26,12 +27,13 @@ try {
 } catch {}
 const saveNames = () => { try { localStorage.setItem('cm-names', JSON.stringify(names)); } catch {} };
 let g = null, sel = null, side = 'right', msg = '', lastDraw = null, busy = false, totals = [], pending = null;
+let ended = false, handoff = false, ov = null;
 
 // Spelstand bewaren, zodat een herlaad of afgesloten app het spel niet wist.
 function persist() {
   if (!g) return;
   try {
-    localStorage.setItem('cm-game', JSON.stringify({ g: serialize(g), totals, msg, lastDraw, sel, side, pending }));
+    localStorage.setItem('cm-game', JSON.stringify({ g: serialize(g), totals, msg, lastDraw, sel, side, pending, ended, handoff }));
   } catch {}
 }
 const clearGame = () => { try { localStorage.removeItem('cm-game'); } catch {} };
@@ -48,6 +50,8 @@ function load() {
     side = d.side === 'left' ? 'left' : 'right';
     sel = Number.isInteger(d.sel) && d.sel >= 0 && d.sel < 5 && canPick(g, d.sel) ? d.sel : null;
     pending = d.pending && d.pending.r ? d.pending : null;
+    ended = d.ended === true;
+    handoff = d.handoff === true;
     busy = false;
     return true;
   } catch { return false; }
@@ -63,6 +67,10 @@ const cardEl = (c, extra = '') =>
   h('span', { className: 'card' + (extra ? ' ' + extra : '') + (isRed(c) ? ' red' : ''), textContent: label(c) });
 const settingsBtn = back =>
   h('button', { className: 'link', textContent: 'Instellingen', onclick: () => settingsView(back) });
+const slokken = n => `${n} ${n === 1 ? 'slok' : 'slokken'}`;
+const wrongText = (r, dir) => dir === 'same'
+  ? `${label(r.card)} is niet gelijk aan ${label(r.ref)}.`
+  : `${label(r.card)} was niet ${WORD[dir]} dan ${label(r.ref)}.`;
 
 function haptic() {
   if (!settings.haptic) return;
@@ -101,6 +109,14 @@ function settingsView(back) {
     h('button', { className: 'primary', textContent: 'Terug', onclick: back }));
 }
 
+function startGame(list) {
+  g = newGame(list.map((n, i) => n.trim() || 'Speler ' + (i + 1)));
+  totals = g.players.map(() => 0);
+  sel = null; side = 'right'; lastDraw = null; busy = false; pending = null; ended = false; handoff = false;
+  msg = 'Kies een rij om te beginnen.';
+  play();
+}
+
 function setup() {
   const list = h('div');
   names.forEach((n, i) => list.append(h('div', { className: 'prow' },
@@ -113,13 +129,7 @@ function setup() {
     list,
     h('button', { className: 'wide', textContent: 'Speler toevoegen', disabled: names.length >= 10,
       onclick: () => { names.push('Speler ' + (names.length + 1)); saveNames(); setup(); } }),
-    h('button', { className: 'primary', textContent: 'Start', onclick: () => {
-      g = newGame(names.map((n, i) => n.trim() || 'Speler ' + (i + 1)));
-      totals = g.players.map(() => 0);
-      sel = null; side = 'right'; lastDraw = null; busy = false; pending = null;
-      msg = 'Kies een rij om te beginnen.';
-      play();
-    } }));
+    h('button', { className: 'primary', textContent: 'Start', onclick: () => startGame(names) }));
 }
 
 function flipIn(card) {
@@ -140,22 +150,27 @@ const BEER = `<svg viewBox="0 0 120 170" width="140" height="198" aria-hidden="t
 <path d="M22 14H98L90 160Q89 166 83 166H37Q31 166 30 160Z" fill="none" stroke="currentColor" stroke-width="4" stroke-linejoin="round"/>
 </svg>`;
 
+const closeOv = () => { if (ov) { ov.remove(); ov = null; } };
+const focusFirst = () => document.querySelector('#app button:not(:disabled)')?.focus();
+
+// Na het slokken- of uitdeelscherm: eventueel naar het eindscherm.
+function afterOverlay() {
+  pending = null;
+  persist();
+  if (g.over) return results();
+  focusFirst();
+}
+
 function showSips(r, dir) {
-  const eq = r.type === 'equal';
+  closeOv();
   const name = g.players[r.player];
-  const word = dir === 'higher' ? 'hoger' : 'lager';
   const unit = r.sips === 1 ? 'slok' : 'slokken';
-  const ov = h('div', { className: 'overlay' + (animate() ? '' : ' still'), role: 'alertdialog', ariaModal: 'true',
+  ov = h('div', { className: 'overlay' + (animate() ? '' : ' still'), role: 'alertdialog', ariaModal: 'true',
     ariaLabel: `${name} drinkt ${r.sips} ${unit}` });
   ov.style.setProperty('--drop', Math.min(r.sips * 10, 90) + 'px');
   const glass = h('div');
   glass.innerHTML = BEER;
-  const close = () => {
-    ov.remove();
-    pending = null;
-    persist();
-    document.querySelector('#app button:not(:disabled)')?.focus();
-  };
+  const close = () => { closeOv(); afterOverlay(); };
   const ok = h('button', { className: 'primary', textContent: 'Gedronken, verder', onclick: close });
   ov.addEventListener('keydown', e => { if (e.key === 'Escape') close(); });
   ov.append(
@@ -163,12 +178,89 @@ function showSips(r, dir) {
     glass,
     h('div', { className: 'ov-num', textContent: String(r.sips) }),
     h('div', { className: 'ov-unit', textContent: unit }),
-    h('div', { className: 'ov-why', textContent: eq
-      ? `Gelijk: ${label(r.card)} = ${label(r.ref)}. Dubbele slokken!`
-      : `${label(r.card)} was niet ${word} dan ${label(r.ref)}.` }),
+    h('div', { className: 'ov-why', textContent: wrongText(r, dir) }),
     ok);
   document.body.append(ov);
   ok.focus();
+}
+
+function showShare(r) {
+  closeOv();
+  const name = g.players[r.player];
+  const others = g.players.map((_, i) => i).filter(i => i !== r.player);
+  const give = others.map(() => 0);
+  const left = () => r.share - give.reduce((a, b) => a + b, 0);
+  const vals = others.map(() => h('span', { className: 'val', textContent: '0' }));
+  const info = h('div', { className: 'ov-why', ariaLive: 'polite' });
+  const err = h('div', { className: 'err', ariaLive: 'polite' });
+  const refresh = () => {
+    vals.forEach((v, k) => (v.textContent = String(give[k])));
+    info.textContent = `Nog te verdelen: ${left()}`;
+    err.textContent = '';
+  };
+  const step = (k, d) => {
+    if (d > 0 && left() <= 0) return;
+    if (d < 0 && give[k] <= 0) return;
+    give[k] += d;
+    refresh();
+  };
+  const ok = h('button', { className: 'primary', textContent: 'Uitgedeeld, verder', onclick: () => {
+    if (left() !== 0) { err.textContent = `Verdeel eerst alle slokken (nog ${left()}).`; return; }
+    others.forEach((pi, k) => (totals[pi] += give[k]));
+    closeOv();
+    afterOverlay();
+  } });
+  ov = h('div', { className: 'overlay', role: 'alertdialog', ariaModal: 'true',
+    ariaLabel: `${name} mag ${slokken(r.share)} uitdelen` },
+    h('div', { className: 'ov-who', textContent: `${name} mag uitdelen` }),
+    h('div', { className: 'ov-num', textContent: String(r.share) }),
+    h('div', { className: 'ov-unit', textContent: r.share === 1 ? 'slok' : 'slokken' }),
+    info,
+    h('div', { className: 'dist' }, ...others.map((pi, k) => h('div', { className: 'drow' },
+      h('span', { className: 'dname', textContent: g.players[pi] }),
+      h('button', { textContent: '−', ariaLabel: `Minder voor ${g.players[pi]}`, onclick: () => step(k, -1) }),
+      vals[k],
+      h('button', { textContent: '+', ariaLabel: `Meer voor ${g.players[pi]}`, onclick: () => step(k, 1) })))),
+    err,
+    ok);
+  refresh();
+  document.body.append(ov);
+  ok.focus();
+}
+
+function showHandoff() {
+  closeOv();
+  const name = g.players[g.current];
+  const ok = h('button', { className: 'primary', textContent: `Ik ben ${name}, verder`, onclick: () => {
+    closeOv();
+    handoff = false;
+    persist();
+    focusFirst();
+  } });
+  ov = h('div', { className: 'overlay', role: 'dialog', ariaModal: 'true', ariaLabel: `Geef de telefoon aan ${name}` },
+    h('div', { className: 'ov-who', textContent: 'Geef de telefoon door aan' }),
+    h('div', { className: 'ov-name', textContent: name }),
+    h('div', { className: 'ov-why', textContent: `Begin bij een langste rij (${maxLength(g)} kaarten).` }),
+    ok);
+  document.body.append(ov);
+  ok.focus();
+}
+
+function results() {
+  closeOv();
+  ended = true;
+  persist();
+  const list = ranking(g.players, totals);
+  app.replaceChildren(
+    h('h1', { textContent: 'Einde van het spel' }),
+    h('p', { className: 'note', textContent: (g.over ? 'De stapel is op.' : 'Het spel is beëindigd.') + ' Wie het meest dronk staat bovenaan.' }),
+    h('ol', { className: 'rank' }, ...list.map(p => h('li', { className: p.rank === 1 ? 'first' : '' },
+      h('span', { className: 'pos', textContent: `${p.rank}.` }),
+      h('span', { className: 'nm', textContent: p.name }),
+      h('span', { className: 'tot', textContent: slokken(p.total) })))),
+    h('button', { className: 'primary', textContent: 'Nog een keer met dezelfde spelers', onclick: () => startGame(g.players) }),
+    h('button', { className: 'wide', textContent: 'Terug naar het begin', onclick: () => { clearGame(); ended = false; setup(); } }));
+  live.textContent = 'Einde van het spel. ' + list.map(p => `${p.rank}. ${p.name}, ${slokken(p.total)}`).join('. ');
 }
 
 function penalty(r, dir) {
@@ -185,24 +277,31 @@ function doGuess(dir) {
   const r = guess(g, sel, side, dir);
   if (!r.card) {
     msg = r.type === 'over' ? 'Stapel is op: spel afgelopen.' : 'Dit kan nu niet.';
+    if (r.type === 'over') { persist(); return results(); }
     return play();
   }
   lastDraw = r.card;
-  const word = dir === 'higher' ? 'hoger' : 'lager';
   const failed = r.type !== 'correct';
   if (!failed) {
-    msg = `Goed! ${label(r.card)} is ${word} dan ${label(r.ref)}.` + (g.good >= 3 ? ' Stop of ga door.' : '');
+    if (r.share) msg = `Paaltje! ${label(r.card)} is gelijk aan ${label(r.ref)}. ${g.players[r.player]} mag ${slokken(r.share)} uitdelen.`;
+    else if (r.equal) msg = `Gelijk! ${label(r.card)} = ${label(r.ref)} telt als goed.`;
+    else msg = `Goed! ${label(r.card)} is ${WORD[dir]} dan ${label(r.ref)}.`;
+    if (g.good >= 3) msg += ' Stop of ga door.';
   } else {
-    const eq = r.type === 'equal';
     totals[r.player] += r.sips;
-    msg = `Fout! ${label(r.card)} ${eq ? 'is gelijk aan' : 'was niet ' + word + ' dan'} ${label(r.ref)}. ` +
-      `${g.players[r.player]} drinkt ${r.sips} ${r.sips === 1 ? 'slok' : 'slokken'}${eq ? ' (dubbel)' : ''} en blijft aan de beurt.`;
+    msg = `Fout! ${wrongText(r, dir)} ${g.players[r.player]} drinkt ${slokken(r.sips)} en blijft aan de beurt.`;
     sel = null;
   }
-  if (g.over) msg += ' Stapel is op: spel afgelopen.';
-  if (failed) pending = { r, dir };
+  if (g.over) msg += ' Stapel is op.';
+  if (failed || r.share) pending = { r, dir };
   persist();
-  const reveal = () => { busy = false; play(); if (failed) penalty(r, dir); };
+  const reveal = () => {
+    busy = false;
+    play();
+    if (failed) penalty(r, dir);
+    else if (r.share) showShare(r);
+    else if (g.over) results();
+  };
   if (animate()) {
     busy = true;
     flipIn(r.card);
@@ -276,24 +375,30 @@ function play() {
         h('button', { textContent: 'Links', className: side === 'left' ? 'on' : '', disabled: noRow, onclick: () => { side = 'left'; play(); } }),
         h('button', { textContent: 'Rechts', className: side === 'right' ? 'on' : '', disabled: noRow, onclick: () => { side = 'right'; play(); } }))),
     h('div', { className: 'group' },
-      h('div', { className: 'glabel', textContent: 'Is de volgende kaart hoger of lager?' }),
-      h('div', { className: 'seg' },
+      h('div', { className: 'glabel', textContent: 'Hoger, lager of gelijk?' }),
+      h('div', { className: 'seg three' },
         h('button', { className: 'guess', disabled: noRow, onclick: () => doGuess('higher') },
           h('span', { ariaHidden: 'true', textContent: '▲ ' }), 'Hoger'),
         h('button', { className: 'guess', disabled: noRow, onclick: () => doGuess('lower') },
-          h('span', { ariaHidden: 'true', textContent: '▼ ' }), 'Lager'))),
+          h('span', { ariaHidden: 'true', textContent: '▼ ' }), 'Lager'),
+        h('button', { className: 'guess paaltje', textContent: 'Paaltje', disabled: noRow, onclick: () => doGuess('same') }))),
     h('div', { className: 'two' },
       h('button', { textContent: 'Stop en geef door', disabled: g.good < 3 || g.over, onclick: () => {
         const who = g.players[g.current];
-        stop(g); sel = null;
+        stop(g); sel = null; handoff = true;
         msg = `${who} stopt. ${g.players[g.current]} is aan de beurt.`;
         play();
+        showHandoff();
       } }),
       h('button', { textContent: 'Nieuw spel', onclick: () => {
         if (!g.over && !confirm('Het huidige spel stopt. Opnieuw beginnen?')) return;
         clearGame();
         setup();
-      } })));
+      } })),
+    h('button', { className: 'wide', textContent: 'Spel beëindigen', onclick: () => {
+      if (!confirm('Het spel beëindigen en de ranglijst tonen?')) return;
+      results();
+    } }));
   live.textContent = msg;
   persist();
 }
@@ -301,6 +406,13 @@ function play() {
 if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js');
 applyTheme();
 if (load()) {
-  play();
-  if (pending) { try { showSips(pending.r, pending.dir); } catch { pending = null; } }
+  if (ended) results();
+  else {
+    play();
+    if (pending) {
+      try { pending.r.type === 'correct' ? showShare(pending.r) : showSips(pending.r, pending.dir); }
+      catch { pending = null; }
+    } else if (g.over) results();
+    else if (handoff) showHandoff();
+  }
 } else setup();
