@@ -55,3 +55,32 @@ legend{padding:0 6px}
 .opt{display:flex;align-items:center;gap:10px;min-height:44px}
 .opt input{min-height:0;width:22px;height:22px;accent-color:var(--acc);padding:0}
 .note{font-size:14px;color:var(--mut)}
+
+.bar{display:flex;gap:6px;overflow-x:auto;margin-bottom:8px;padding-bottom:2px}
+.chip{flex:none;padding:4px 10px;border:1px solid var(--line);border-radius:999px;font-size:14px;color:var(--mut);white-space:nowrap}
+.chip.cur{border:2px solid var(--acc);background:var(--accbg);color:var(--acc);font-weight:500;padding:3px 9px}
+
+.overlay{position:fixed;inset:0;z-index:10;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:4px;padding:24px;background:var(--bg);color:var(--fg);text-align:center;animation:fade .25s ease-out}
+.overlay svg{color:var(--fg)}
+.ov-who{font-size:22px}
+.ov-num{font-size:96px;line-height:1;font-weight:500;color:var(--acc);animation:pop .4s ease-out}
+.ov-unit{font-size:28px}
+.ov-why{font-size:16px;color:var(--mut);margin-bottom:16px;max-width:320px}
+.overlay button{min-width:240px}
+
+.level{animation:drain 2.4s ease-in-out .3s forwards}
+.overlay.still .level{animation:none;transform:translateY(var(--drop))}
+.bub{animation:rise 1.6s ease-in infinite}
+.b2{animation-delay:.5s}.b3{animation-delay:1s}
+@keyframes drain{to{transform:translateY(var(--drop))}}
+@keyframes rise{from{transform:translateY(0);opacity:1}to{transform:translateY(-70px);opacity:0}}
+@keyframes pop{from{transform:scale(.6);opacity:0}to{transform:scale(1);opacity:1}}
+@keyframes fade{from{opacity:0}}
+@keyframes shake{20%{transform:translateX(-8px)}40%{transform:translateX(8px)}60%{transform:translateX(-6px)}80%{transform:translateX(6px)}}
+main.shake{animation:shake .45s}
+
+@media (prefers-reduced-motion:reduce){
+  .overlay,.ov-num,.bub,main.shake{animation:none}
+  .bub{display:none}
+  .level{animation:none;transform:translateY(var(--drop))}
+}
