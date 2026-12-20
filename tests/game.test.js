@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { newGame, guess, stop, rowLength, canPick, reference, serialize, restore } from '../game.js';
+import { newGame, guess, stop, rowLength, canPick, reference, serialize, restore, ranking, RULES } from '../game.js';
 
 const c = (rank, suit = 0) => ({ rank, suit });
 function rig(wall, next) {
@@ -10,10 +10,50 @@ function rig(wall, next) {
   return g;
 }
 
-test('gelijk is fout met dubbele slokken', () => {
-  const r = guess(rig(c(7), c(7, 1)), 0, 'right', 'higher');
-  assert.equal(r.type, 'equal');
+test('gelijk bij hoger/lager telt als goed en deelt niets uit', () => {
+  const g = rig(c(7), c(7, 1));
+  const r = guess(g, 0, 'right', 'higher');
+  assert.equal(r.type, 'correct');
+  assert.equal(r.equal, true);
+  assert.equal(r.share, 0);
+  assert.equal(rowLength(g.rows[0]), 2);
+  assert.equal(g.good, 1);
+});
+
+test('paaltje goed: deelt de rijlengte uit', () => {
+  const g = rig(c(7), c(7, 1));
+  g.rows[0].left.push(c(3));
+  const r = guess(g, 0, 'right', 'same');
+  assert.equal(r.type, 'correct');
+  assert.equal(r.share, 3);
+});
+
+test('paaltje fout: slokken = rijlengte', () => {
+  const g = rig(c(7), c(9));
+  g.rows[0].right.push(c(5));
+  g.deck.push(c(9));
+  const r = guess(g, 0, 'right', 'same');
+  assert.equal(r.type, 'wrong');
   assert.equal(r.sips, 2);
+  assert.equal(g.current, 0);
+});
+
+test('huisregel: gelijk bij hoger deelt uit als shareOnAnyEqual aan staat', () => {
+  RULES.shareOnAnyEqual = true;
+  try {
+    assert.equal(guess(rig(c(7), c(7, 1)), 0, 'right', 'higher').share, 2);
+  } finally { RULES.shareOnAnyEqual = false; }
+});
+
+test('hoger op een aas: gelijke aas is goed, lagere kaart is fout', () => {
+  assert.equal(guess(rig(c(14), c(14, 1)), 0, 'right', 'higher').type, 'correct');
+  assert.equal(guess(rig(c(14), c(5)), 0, 'right', 'higher').type, 'wrong');
+});
+
+test('ranglijst: meeste slokken bovenaan, gelijke totalen delen plaats', () => {
+  const r = ranking(['A', 'B', 'C', 'D'], [3, 9, 3, 0]);
+  assert.deepEqual(r.map(p => p.name), ['B', 'A', 'C', 'D']);
+  assert.deepEqual(r.map(p => p.rank), [1, 2, 2, 4]);
 });
 
 test('aas is de hoogste kaart', () => {
