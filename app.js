@@ -66,7 +66,8 @@ const isRed = c => c.suit === 1 || c.suit === 2;
 const cardEl = (c, extra = '') =>
   h('span', { className: 'card' + (extra ? ' ' + extra : '') + (isRed(c) ? ' red' : ''), textContent: label(c) });
 const settingsBtn = (back, inGame = false) =>
-  h('button', { className: 'link', textContent: inGame ? 'Menu' : 'Instellingen', onclick: () => settingsView(back, inGame) });
+  h('button', { className: inGame ? 'menu' : 'link', textContent: inGame ? 'Menu' : 'Instellingen',
+    onclick: () => settingsView(back, inGame) });
 const slokken = n => `${n} ${n === 1 ? 'slok' : 'slokken'}`;
 const wrongText = (r, dir) => r.type === 'equal'
   ? `${label(r.card)} is gelijk aan ${label(r.ref)}: dubbele slokken!`
@@ -332,38 +333,50 @@ function doGuess(dir) {
   } else reveal();
 }
 
+// Zet de grens tussen de linker- en rechterhelft precies op het midden van de muurkaart.
+function layoutZones() {
+  document.querySelectorAll('.row').forEach(row => {
+    const wall = row.querySelector('.wall');
+    if (!wall) return;
+    const rb = row.getBoundingClientRect(), wb = wall.getBoundingClientRect();
+    const mid = wb.left + wb.width / 2 - rb.left;
+    row.querySelector('.zone.l').style.width = mid + 'px';
+    row.querySelector('.zone.r').style.width = (rb.width - mid) + 'px';
+  });
+}
+
 function play() {
   app.classList.toggle('game', true);
+  const small = matchMedia('(max-height: 700px)').matches;
+  const W = small ? 30 : 34; // kaartbreedte, gelijk aan de CSS
+  const avail = Math.min(innerWidth, 420) - 24 - 48;
   const board = h('div', { className: 'board' });
-  // Kaarten schuiven pas over elkaar als de rij niet meer past. De referentiekaart
-  // krijgt een rand en ligt altijd bovenop, aan beide kanten van de muur.
-  const avail = Math.min(innerWidth, 420) - 44;
   g.rows.forEach((r, i) => {
     const cards = [...[...r.left].reverse().map(c => [c, false]), [r.wall, true], ...r.right.map(c => [c, false])];
-    const step = cards.length > 1 ? (avail - 32) / (cards.length - 1) : 34;
+    const step = cards.length > 1 ? (avail - W) / (cards.length - 1) : W + 2;
     const refCard = sel === i ? reference(g, i, side) : null;
-    const row = h('button', {
-      className: 'row' + (sel === i ? ' sel' : '') + (!canPick(g, i) ? ' off' : '') + (step < 28 ? ' dense' : ''),
+    const pick = s => {
+      if (busy || g.over) return;
+      if (canPick(g, i)) { sel = i; side = s; } else msg = 'Begin bij een langste rij.';
+      play();
+    };
+    const row = h('div', {
+      className: 'row' + (sel === i ? ' sel' : '') + (!canPick(g, i) ? ' off' : '') + (step < W * 0.8 ? ' dense' : ''),
+      role: 'group',
       ariaLabel: `Rij ${i + 1}, ${cards.length} kaarten`,
-      onclick: e => {
-        if (busy || g.over) return;
-        if (canPick(g, i)) {
-          sel = i;
-          // Tik links of rechts van de muurkaart kiest de kant (niet bij toetsenbord: detail is dan 0).
-          const wall = e.currentTarget.querySelector('.wall');
-          if (e.detail > 0 && wall) {
-            const w = wall.getBoundingClientRect();
-            side = e.clientX < w.left + w.width / 2 ? 'left' : 'right';
-          }
-        } else msg = 'Begin bij een langste rij.';
-        play();
-      },
     });
-    cards.forEach(([c, wall], k) => {
-      const el = cardEl(c, [wall ? 'wall' : '', c === refCard ? 'ref' : ''].join(' ').trim());
-      if (k && step < 34) el.style.marginLeft = (step - 32) + 'px';
-      row.append(el);
-    });
+    row.append(
+      h('span', { className: 'arrow l' + (sel === i && side === 'left' ? ' on' : ''), ariaHidden: 'true', textContent: '‹' }),
+      ...cards.map(([c, wall], k) => {
+        const el = cardEl(c, [wall ? 'wall' : '', c === refCard ? 'ref' : ''].join(' ').trim());
+        if (k && step < W + 2) el.style.marginLeft = (step - W) + 'px';
+        return el;
+      }),
+      h('span', { className: 'arrow r' + (sel === i && side === 'right' ? ' on' : ''), ariaHidden: 'true', textContent: '›' }),
+      h('button', { className: 'zone l', ariaLabel: `Rij ${i + 1}, links aanbouwen`,
+        ariaPressed: String(sel === i && side === 'left'), onclick: () => pick('left') }),
+      h('button', { className: 'zone r', ariaLabel: `Rij ${i + 1}, rechts aanbouwen`,
+        ariaPressed: String(sel === i && side === 'right'), onclick: () => pick('right') }));
     board.append(row);
   });
 
@@ -376,31 +389,32 @@ function play() {
   });
 
   const noRow = sel === null || g.over;
-  const hint = g.over ? '' : sel !== null ? `Vergelijk met: ${label(reference(g, sel, side))}`
-    : !g.started ? `Begin bij een langste rij (${maxLength(g)}). Tik links of rechts van de muurkaart.`
-    : 'Kies een rij: tik links of rechts van de muurkaart.';
+  const hint = g.over ? ''
+    : sel !== null ? `Vergelijk met: ${label(reference(g, sel, side))}`
+    : !g.started ? 'Begin bij een langste rij: tik links of rechts.'
+    : 'Kies een rij: tik links of rechts.';
   const slot = h('div', { className: 'draw', ariaHidden: 'true' },
     lastDraw ? cardEl(lastDraw, 'big') : h('span', { className: 'card big back' }));
 
   app.replaceChildren(
     h('div', { className: 'top' },
-      h('div', {}, h('div', { className: 'who', textContent: g.over ? 'Spel afgelopen' : g.players[g.current] }),
-        h('div', { className: 'sub', textContent: `Goed op rij: ${g.good} / 3` })),
-      h('div', { className: 'right' }, h('span', { textContent: `Stapel: ${g.deck.length}` }),
-        settingsBtn(play, true))),
+      h('div', {},
+        h('div', { className: 'who', textContent: g.over ? 'Spel afgelopen' : g.players[g.current] }),
+        h('div', { className: 'sub' },
+          h('span', { className: 'dots', role: 'img', ariaLabel: `${g.good} van 3 goed` },
+            ...[0, 1, 2].map(k => h('i', { className: k < g.good ? 'on' : '' }))),
+          g.good > 3 ? ` +${g.good - 3}` : '', ` · Stapel ${g.deck.length}`)),
+      settingsBtn(play, true)),
     bar,
     board,
     h('div', { className: 'info' }, slot,
       h('div', {}, h('div', { className: 'hint', textContent: hint }), h('div', { className: 'msg', textContent: msg }))),
-    h('div', { className: 'seg', role: 'group', ariaLabel: 'Kant van de muur' },
-      h('button', { textContent: 'Links', className: side === 'left' ? 'on' : '', disabled: noRow, onclick: () => { side = 'left'; play(); } }),
-      h('button', { textContent: 'Rechts', className: side === 'right' ? 'on' : '', disabled: noRow, onclick: () => { side = 'right'; play(); } })),
-    h('div', { className: 'seg three', role: 'group', ariaLabel: 'Hoger, lager of gelijk' },
+    h('div', { className: 'guesses', role: 'group', ariaLabel: 'Hoger, gelijk of lager' },
       h('button', { className: 'guess', disabled: noRow, onclick: () => doGuess('higher') },
         h('span', { ariaHidden: 'true', textContent: '▲ ' }), 'Hoger'),
+      h('button', { className: 'guess paaltje', textContent: 'Paaltje', disabled: noRow, onclick: () => doGuess('same') }),
       h('button', { className: 'guess', disabled: noRow, onclick: () => doGuess('lower') },
-        h('span', { ariaHidden: 'true', textContent: '▼ ' }), 'Lager'),
-      h('button', { className: 'guess paaltje', textContent: 'Paaltje', disabled: noRow, onclick: () => doGuess('same') })),
+        h('span', { ariaHidden: 'true', textContent: '▼ ' }), 'Lager')),
     h('button', { className: 'stop', textContent: 'Stop en geef door', disabled: g.good < 3 || g.over, onclick: () => {
       const who = g.players[g.current];
       stop(g); sel = null; handoff = true;
@@ -408,12 +422,14 @@ function play() {
       play();
       showHandoff();
     } }));
+  layoutZones();
   live.textContent = msg;
   persist();
 }
 
 if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js');
 applyTheme();
+addEventListener('resize', () => { if (g && app.classList.contains('game')) layoutZones(); });
 if (load()) {
   if (ended) results();
   else {
