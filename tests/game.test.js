@@ -20,13 +20,14 @@ test('aas is de hoogste kaart', () => {
   assert.equal(guess(rig(c(13), c(14)), 0, 'right', 'higher').type, 'correct');
 });
 
-test('fout: rij terug, nieuwe muurkaart, volgende speler', () => {
+test('fout: rij terug, nieuwe muurkaart, zelfde speler blijft aan de beurt', () => {
   const g = rig(c(7), c(2));
   const before = g.deck.length;
   assert.equal(guess(g, 0, 'left', 'higher').type, 'wrong');
   assert.equal(rowLength(g.rows[0]), 1);
-  assert.equal(g.current, 1);
+  assert.equal(g.current, 0);
   assert.equal(g.good, 0);
+  assert.equal(g.started, false);
   assert.equal(g.deck.length, before);
 });
 
